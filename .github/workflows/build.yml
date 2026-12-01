@@ -12,11 +12,13 @@ jobs:
         java-version: '17'
         distribution: 'temurin'
         
-    - name: Setup Gradle Wrapper
-      run: gradle wrapper --gradle-version 8.2 --distribution-type bin
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v3
+      with:
+        gradle-version: 8.2  # ဒီနေရာမှာ 8.2 ကို အတင်းသတ်မှတ်လိုက်တာပါ
       
     - name: Build with Gradle
-      run: ./gradlew assembleDebug
+      run: gradle assembleDebug --no-daemon --stacktrace
       
     - name: Upload APK
       uses: actions/upload-artifact@v4
