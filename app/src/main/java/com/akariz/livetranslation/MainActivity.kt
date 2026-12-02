@@ -31,23 +31,34 @@ class MainActivity : AppCompatActivity() {
     private lateinit var spinnerProvider: Spinner
     private lateinit var etApiKey: EditText
     private lateinit var spinnerModel: Spinner
+    private lateinit var spinnerSourceLang: Spinner
+    private lateinit var spinnerTargetLang: Spinner
+    private lateinit var spinnerTranslationMode: Spinner
+    private lateinit var seekBarBubbleSize: SeekBar
+    private lateinit var tvBubbleSizeLabel: TextView
+    
     private lateinit var btnTestApi: Button
     private lateinit var tvStatus: TextView
     private lateinit var btnStartTranslation: Button
 
     private var isApiWorking = false
 
-    // ✅ လက်ရှိ Groq မှာ အလုပ်လုပ်နေတဲ့ မော်ဒယ်အသစ်များ (အဟောင်းများ ဖြုတ်ထားပါတယ်)
-    private val groqModels = arrayOf(
-        "openai/gpt-oss-120b", 
-        "openai/gpt-oss-20b", 
-        "qwen/qwen3.6-27b", 
-        "gemma2-9b-it"
-    )
-    // Gemini မော်ဒယ်များ
+    private val groqModels = arrayOf("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.6-27b", "gemma2-9b-it")
     private val geminiModels = arrayOf("gemini-1.5-flash", "gemini-1.5-pro")
+    
+    private val sourceLanguages = arrayOf("Auto Detect", "English", "Japanese", "Korean", "Chinese", "Thai")
+    private val targetLanguages = arrayOf("Burmese", "English", "Thai", "Japanese", "Korean", "Chinese")
+    
+    private val translationModes = arrayOf(
+        "Screen Translation (OCR)", 
+        "Voice Translation (Mic)", 
+        "Video Audio Translation"
+    )
 
     private val requestNotificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val requestAudioPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
+        if (!isGranted) Toast.makeText(this, "Microphone permission is needed", Toast.LENGTH_LONG).show()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,16 +69,26 @@ class MainActivity : AppCompatActivity() {
                 requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+        
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
 
+        val scrollView = ScrollView(this)
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(50, 100, 50, 50)
         }
+        scrollView.addView(layout)
 
         val title = TextView(this).apply {
             text = "Akariz Live Translate Setup"
             textSize = 22f
-            setPadding(0, 0, 0, 50)
+            setPadding(0, 0, 0, 30)
+        }
+
+        spinnerTranslationMode = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, translationModes)
         }
 
         spinnerProvider = Spinner(this).apply {
@@ -83,15 +104,36 @@ class MainActivity : AppCompatActivity() {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, groqModels)
         }
 
-        // Provider ရွေးတဲ့အပေါ်မူတည်ပြီး Model စာရင်း ပြောင်းမယ်
+        spinnerSourceLang = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, sourceLanguages)
+        }
+        spinnerTargetLang = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, targetLanguages)
+        }
+
+        tvBubbleSizeLabel = TextView(this).apply {
+            text = "Bubble Size: 60dp"
+            setPadding(0, 20, 0, 10)
+        }
+        seekBarBubbleSize = SeekBar(this).apply {
+            max = 100
+            min = 40
+            progress = 60
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    tvBubbleSizeLabel.text = "Bubble Size: ${progress}dp"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+
         spinnerProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (position == 0) {
-                    val adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, groqModels)
-                    spinnerModel.adapter = adapter
+                    spinnerModel.adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, groqModels)
                 } else {
-                    val adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, geminiModels)
-                    spinnerModel.adapter = adapter
+                    spinnerModel.adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, geminiModels)
                 }
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
@@ -116,26 +158,39 @@ class MainActivity : AppCompatActivity() {
         }
 
         layout.addView(title)
-        layout.addView(TextView(this).apply { text = "Select Provider:"; setPadding(0,0,0,10) })
+        layout.addView(TextView(this).apply { text = "Select Mode:"; setPadding(0,0,0,10) })
+        layout.addView(spinnerTranslationMode)
+        layout.addView(TextView(this).apply { text = "Select Provider:"; setPadding(0,10,0,10) })
         layout.addView(spinnerProvider)
         layout.addView(etApiKey)
-        layout.addView(TextView(this).apply { text = "Select Model:"; setPadding(0,20,0,10) })
+        layout.addView(TextView(this).apply { text = "Select Model:"; setPadding(0,10,0,10) })
         layout.addView(spinnerModel)
+        layout.addView(TextView(this).apply { text = "Source Language (From):"; setPadding(0,10,0,10) })
+        layout.addView(spinnerSourceLang)
+        layout.addView(TextView(this).apply { text = "Target Language (To):"; setPadding(0,10,0,10) })
+        layout.addView(spinnerTargetLang)
+        layout.addView(tvBubbleSizeLabel)
+        layout.addView(seekBarBubbleSize)
         layout.addView(btnTestApi)
         layout.addView(tvStatus)
         layout.addView(btnStartTranslation)
         
-        setContentView(layout)
+        setContentView(scrollView)
 
         mediaProjectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         loadSavedData()
     }
 
     private fun loadSavedData() {
+        val mode = sharedPrefs.getString("translationMode", translationModes[0])
         val provider = sharedPrefs.getString("provider", "Groq API")
         val apiKey = sharedPrefs.getString("apiKey", "")
         val model = sharedPrefs.getString("model", "")
+        val sourceLang = sharedPrefs.getString("sourceLang", "Auto Detect")
+        val targetLang = sharedPrefs.getString("targetLang", "Burmese")
+        val bubbleSize = sharedPrefs.getInt("bubbleSize", 60)
 
+        spinnerTranslationMode.setSelection(translationModes.indexOf(mode).coerceAtLeast(0))
         spinnerProvider.setSelection(if (provider == "Groq API") 0 else 1)
         etApiKey.setText(apiKey)
         
@@ -148,6 +203,11 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        
+        spinnerSourceLang.setSelection(sourceLanguages.indexOf(sourceLang).coerceAtLeast(0))
+        spinnerTargetLang.setSelection(targetLanguages.indexOf(targetLang).coerceAtLeast(0))
+        seekBarBubbleSize.progress = bubbleSize
+        tvBubbleSizeLabel.text = "Bubble Size: ${bubbleSize}dp"
     }
 
     private fun testApiConnection() {
@@ -199,9 +259,13 @@ class MainActivity : AppCompatActivity() {
                                 JSONObject(body)
                                 updateStatusUI(true, "API Working Successfully!")
                                 sharedPrefs.edit()
+                                    .putString("translationMode", spinnerTranslationMode.selectedItem.toString())
                                     .putString("provider", provider)
                                     .putString("apiKey", apiKey)
                                     .putString("model", model)
+                                    .putString("sourceLang", spinnerSourceLang.selectedItem.toString())
+                                    .putString("targetLang", spinnerTargetLang.selectedItem.toString())
+                                    .putInt("bubbleSize", seekBarBubbleSize.progress)
                                     .apply()
                             } catch (e: Exception) {
                                 updateStatusUI(false, "Invalid JSON Response")
@@ -240,12 +304,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun startTranslationFlow() {
         if (!isApiWorking) return
-        if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Please allow 'Display over other apps'", Toast.LENGTH_LONG).show()
-            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-            startActivity(intent)
+        
+        val mode = spinnerTranslationMode.selectedItem.toString()
+        if (mode.contains("Mic")) {
+            // Mic Mode ဆိုရင် Screen ဖမ်းစရာမလိုဘူး
+            val intent = Intent(this, ScreenTranslatorService::class.java)
+            startForegroundService(intent)
+            finish()
         } else {
-            screenCaptureLauncher.launch(mediaProjectionManager.createScreenCaptureIntent())
+            // Screen ဒါမှမဟုတ် Video Audio ဆိုရင် Screen Capture ခွင့်ပြုချက်လိုတယ်
+            if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Please allow 'Display over other apps'", Toast.LENGTH_LONG).show()
+                val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                startActivity(intent)
+            } else {
+                screenCaptureLauncher.launch(mediaProjectionManager.createScreenCaptureIntent())
+            }
         }
     }
 
