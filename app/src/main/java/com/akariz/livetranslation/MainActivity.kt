@@ -30,15 +30,16 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var spinnerProvider: Spinner
     private lateinit var etApiKey: EditText
-    private lateinit var actvModelName: AutoCompleteTextView
+    private lateinit var spinnerModel: Spinner // AutoComplete ကနေ Spinner ကို ပြောင်းထားပါတယ်
     private lateinit var btnTestApi: Button
     private lateinit var tvStatus: TextView
     private lateinit var btnStartTranslation: Button
 
     private var isApiWorking = false
 
-    private val groqModels = arrayOf("llama-3.3-70b-versatile", "llama-3.1-8b-instant", "mixtral-8x7b-32768", "gemma2-9b-it")
-    private val geminiModels = arrayOf("gemini-1.5-flash", "gemini-1.5-pro", "gemini-1.0-pro")
+    // လက်ရှိ အသုံးပြုနိုင်တဲ့ Model စာရင်းများ
+    private val groqModels = arrayOf("llama3-70b-8192", "llama3-8b-8192", "mixtral-8x7b-32768", "gemma2-9b-it")
+    private val geminiModels = arrayOf("gemini-1.5-flash", "gemini-1.5-pro")
 
     private val requestNotificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -72,23 +73,22 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 30, 0, 30)
         }
 
-        actvModelName = AutoCompleteTextView(this).apply {
-            hint = "Select or Type Model Name"
-            setPadding(0, 30, 0, 30)
-            threshold = 0
+        // Model အတွက် Spinner ကို အသုံးပြုထားပါတယ်
+        spinnerModel = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, groqModels)
         }
 
+        // Provider ရွေးတဲ့အပေါ်မူတည်ပြီး Model စာရင်း ပြောင်းမယ်
         spinnerProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                val currentText = actvModelName.text.toString()
                 if (position == 0) {
-                    val adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, groqModels)
-                    actvModelName.setAdapter(adapter)
-                    if (currentText.isBlank() || !groqModels.contains(currentText)) actvModelName.setText(groqModels[0], false)
+                    // Groq
+                    val adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, groqModels)
+                    spinnerModel.adapter = adapter
                 } else {
-                    val adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, geminiModels)
-                    actvModelName.setAdapter(adapter)
-                    if (currentText.isBlank() || !geminiModels.contains(currentText)) actvModelName.setText(geminiModels[0], false)
+                    // Gemini
+                    val adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, geminiModels)
+                    spinnerModel.adapter = adapter
                 }
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
@@ -117,7 +117,7 @@ class MainActivity : AppCompatActivity() {
         layout.addView(spinnerProvider)
         layout.addView(etApiKey)
         layout.addView(TextView(this).apply { text = "Select Model:"; setPadding(0,20,0,10) })
-        layout.addView(actvModelName)
+        layout.addView(spinnerModel)
         layout.addView(btnTestApi)
         layout.addView(tvStatus)
         layout.addView(btnStartTranslation)
@@ -135,18 +135,26 @@ class MainActivity : AppCompatActivity() {
 
         spinnerProvider.setSelection(if (provider == "Groq API") 0 else 1)
         etApiKey.setText(apiKey)
+        
+        // သိမ်းထားတဲ့ Model ကို ပြန်ရွေးပေးမယ်
         if (model!!.isNotEmpty()) {
-            actvModelName.setText(model, false)
+            val adapter = spinnerModel.adapter
+            for (i in 0 until adapter.count) {
+                if (adapter.getItem(i).toString() == model) {
+                    spinnerModel.setSelection(i)
+                    break
+                }
+            }
         }
     }
 
     private fun testApiConnection() {
         val apiKey = etApiKey.text.toString().trim()
-        val model = actvModelName.text.toString().trim()
+        val model = spinnerModel.selectedItem.toString() // Spinner ကနေ ရွေးထားတဲ့ စာသားကို ယူမယ်
         val provider = spinnerProvider.selectedItem.toString()
 
-        if (apiKey.isEmpty() || model.isEmpty()) {
-            tvStatus.text = "Status: Please fill all fields"
+        if (apiKey.isEmpty()) {
+            tvStatus.text = "Status: Please fill API Key"
             tvStatus.setTextColor(Color.RED)
             return
         }
@@ -197,7 +205,6 @@ class MainActivity : AppCompatActivity() {
                                 updateStatusUI(false, "Invalid JSON Response")
                             }
                         } else {
-                            // ✅ Error အစစ်အမှန်ကို ဆွဲထုတ်ပြမယ်
                             var errorMsg = "HTTP ${response.code}"
                             try {
                                 if (body != null) {
@@ -205,7 +212,7 @@ class MainActivity : AppCompatActivity() {
                                     errorMsg = errorObj.getString("message")
                                 }
                             } catch (e: Exception) {
-                                if (body != null) errorMsg = body.take(50) // စာသားရှည်ရင် ဖြတ်မယ်
+                                if (body != null) errorMsg = body.take(50)
                             }
                             updateStatusUI(false, "Error: $errorMsg")
                         }
