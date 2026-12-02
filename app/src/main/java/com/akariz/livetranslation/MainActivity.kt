@@ -30,15 +30,21 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var spinnerProvider: Spinner
     private lateinit var etApiKey: EditText
-    private lateinit var spinnerModel: Spinner // AutoComplete ကနေ Spinner ကို ပြောင်းထားပါတယ်
+    private lateinit var spinnerModel: Spinner
     private lateinit var btnTestApi: Button
     private lateinit var tvStatus: TextView
     private lateinit var btnStartTranslation: Button
 
     private var isApiWorking = false
 
-    // လက်ရှိ အသုံးပြုနိုင်တဲ့ Model စာရင်းများ
-    private val groqModels = arrayOf("llama3-70b-8192", "llama3-8b-8192", "mixtral-8x7b-32768", "gemma2-9b-it")
+    // ✅ လက်ရှိ Groq မှာ အလုပ်လုပ်နေတဲ့ မော်ဒယ်အသစ်များ (အဟောင်းများ ဖြုတ်ထားပါတယ်)
+    private val groqModels = arrayOf(
+        "openai/gpt-oss-120b", 
+        "openai/gpt-oss-20b", 
+        "qwen/qwen3.6-27b", 
+        "gemma2-9b-it"
+    )
+    // Gemini မော်ဒယ်များ
     private val geminiModels = arrayOf("gemini-1.5-flash", "gemini-1.5-pro")
 
     private val requestNotificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -73,7 +79,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 30, 0, 30)
         }
 
-        // Model အတွက် Spinner ကို အသုံးပြုထားပါတယ်
         spinnerModel = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, groqModels)
         }
@@ -82,11 +87,9 @@ class MainActivity : AppCompatActivity() {
         spinnerProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (position == 0) {
-                    // Groq
                     val adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, groqModels)
                     spinnerModel.adapter = adapter
                 } else {
-                    // Gemini
                     val adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, geminiModels)
                     spinnerModel.adapter = adapter
                 }
@@ -136,7 +139,6 @@ class MainActivity : AppCompatActivity() {
         spinnerProvider.setSelection(if (provider == "Groq API") 0 else 1)
         etApiKey.setText(apiKey)
         
-        // သိမ်းထားတဲ့ Model ကို ပြန်ရွေးပေးမယ်
         if (model!!.isNotEmpty()) {
             val adapter = spinnerModel.adapter
             for (i in 0 until adapter.count) {
@@ -150,7 +152,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun testApiConnection() {
         val apiKey = etApiKey.text.toString().trim()
-        val model = spinnerModel.selectedItem.toString() // Spinner ကနေ ရွေးထားတဲ့ စာသားကို ယူမယ်
+        val model = spinnerModel.selectedItem.toString()
         val provider = spinnerProvider.selectedItem.toString()
 
         if (apiKey.isEmpty()) {
