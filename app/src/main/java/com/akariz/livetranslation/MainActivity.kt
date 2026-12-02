@@ -30,12 +30,15 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var spinnerProvider: Spinner
     private lateinit var etApiKey: EditText
-    private lateinit var etModelName: EditText
+    private lateinit var actvModelName: AutoCompleteTextView
     private lateinit var btnTestApi: Button
     private lateinit var tvStatus: TextView
     private lateinit var btnStartTranslation: Button
 
     private var isApiWorking = false
+
+    private val groqModels = arrayOf("llama-3.3-70b-versatile", "llama-3.1-8b-instant", "mixtral-8x7b-32768", "gemma2-9b-it")
+    private val geminiModels = arrayOf("gemini-1.5-flash", "gemini-1.5-pro", "gemini-1.0-pro")
 
     private val requestNotificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -49,7 +52,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // UI တည်ဆောက်ခြင်း
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(50, 100, 50, 50)
@@ -70,16 +72,23 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 30, 0, 30)
         }
 
-        etModelName = EditText(this).apply {
-            hint = "Model Name (e.g., llama-3.3-70b-versatile)"
+        actvModelName = AutoCompleteTextView(this).apply {
+            hint = "Select or Type Model Name"
             setPadding(0, 30, 0, 30)
+            threshold = 0
         }
 
-        // ရွေးထားတဲ့ Provider အလိုက် Default Model ပြောင်းပေးမယ်
         spinnerProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (etModelName.text.isBlank() || etModelName.text.toString() == "llama-3.3-70b-versatile" || etModelName.text.toString() == "gemini-1.5-flash") {
-                    etModelName.setText(if (position == 0) "llama-3.3-70b-versatile" else "gemini-1.5-flash")
+                val currentText = actvModelName.text.toString()
+                if (position == 0) {
+                    val adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, groqModels)
+                    actvModelName.setAdapter(adapter)
+                    if (currentText.isBlank() || !groqModels.contains(currentText)) actvModelName.setText(groqModels[0], false)
+                } else {
+                    val adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, geminiModels)
+                    actvModelName.setAdapter(adapter)
+                    if (currentText.isBlank() || !geminiModels.contains(currentText)) actvModelName.setText(geminiModels[0], false)
                 }
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
@@ -107,7 +116,8 @@ class MainActivity : AppCompatActivity() {
         layout.addView(TextView(this).apply { text = "Select Provider:"; setPadding(0,0,0,10) })
         layout.addView(spinnerProvider)
         layout.addView(etApiKey)
-        layout.addView(etModelName)
+        layout.addView(TextView(this).apply { text = "Select Model:"; setPadding(0,20,0,10) })
+        layout.addView(actvModelName)
         layout.addView(btnTestApi)
         layout.addView(tvStatus)
         layout.addView(btnStartTranslation)
@@ -125,12 +135,14 @@ class MainActivity : AppCompatActivity() {
 
         spinnerProvider.setSelection(if (provider == "Groq API") 0 else 1)
         etApiKey.setText(apiKey)
-        etModelName.setText(model)
+        if (model!!.isNotEmpty()) {
+            actvModelName.setText(model, false)
+        }
     }
 
     private fun testApiConnection() {
         val apiKey = etApiKey.text.toString().trim()
-        val model = etModelName.text.toString().trim()
+        val model = actvModelName.text.toString().trim()
         val provider = spinnerProvider.selectedItem.toString()
 
         if (apiKey.isEmpty() || model.isEmpty()) {
@@ -166,7 +178,7 @@ class MainActivity : AppCompatActivity() {
         CoroutineScope(Dispatchers.IO).launch {
             client.newCall(request).enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    runOnUiThread { updateStatusUI(false, "Network Error") }
+                    runOnUiThread { updateStatusUI(false, "Network Error: ${e.message}") }
                 }
 
                 override fun onResponse(call: Call, response: Response) {
@@ -182,10 +194,20 @@ class MainActivity : AppCompatActivity() {
                                     .putString("model", model)
                                     .apply()
                             } catch (e: Exception) {
-                                updateStatusUI(false, "Invalid Response")
+                                updateStatusUI(false, "Invalid JSON Response")
                             }
                         } else {
-                            updateStatusUI(false, "Failed: Check Key/Model")
+                            // ✅ Error အစစ်အမှန်ကို ဆွဲထုတ်ပြမယ်
+                            var errorMsg = "HTTP ${response.code}"
+                            try {
+                                if (body != null) {
+                                    val errorObj = JSONObject(body).getJSONObject("error")
+                                    errorMsg = errorObj.getString("message")
+                                }
+                            } catch (e: Exception) {
+                                if (body != null) errorMsg = body.take(50) // စာသားရှည်ရင် ဖြတ်မယ်
+                            }
+                            updateStatusUI(false, "Error: $errorMsg")
                         }
                     }
                 }
