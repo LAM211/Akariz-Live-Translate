@@ -35,33 +35,26 @@ import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import kotlin.math.abs
-import kotlin.math.min
 
 class ScreenTranslatorService : Service() {
     private lateinit var mediaProjection: MediaProjection
     private lateinit var virtualDisplay: VirtualDisplay
     private lateinit var imageReader: ImageReader
     private lateinit var windowManager: WindowManager
-
+    
     private lateinit var bubbleView: TextView
     private lateinit var translationBoxView: TextView
     private lateinit var menuView: LinearLayout
     private lateinit var cropBoxView: View
-
+    
     private lateinit var bubbleParams: WindowManager.LayoutParams
     private lateinit var boxParams: WindowManager.LayoutParams
     private lateinit var menuParams: WindowManager.LayoutParams
     private lateinit var cropParams: WindowManager.LayoutParams
-
-    private val serviceJob = SupervisorJob()
-    private val serviceScope = CoroutineScope(Dispatchers.IO + serviceJob)
-    private val httpClient = OkHttpClient()
 
     private var provider = ""
     private var apiKey = ""
@@ -70,7 +63,7 @@ class ScreenTranslatorService : Service() {
     private var targetLang = ""
     private var bubbleSize = 60
     private var translationMode = ""
-
+    
     private var isBoxVisible = false
     private var isMenuVisible = false
     private var isCropMode = false
@@ -90,32 +83,26 @@ class ScreenTranslatorService : Service() {
         try {
             startForegroundNotification()
             setupOverlay()
-
+            
             when {
                 translationMode.contains("Mic") -> setupSpeechRecognizer()
                 translationMode.contains("Video Audio") -> {
                     val resultCode = intent?.getIntExtra("resultCode", Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
                     val data = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         intent?.getParcelableExtra("data", Intent::class.java)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        intent?.getParcelableExtra("data")
-                    }
-
+                    } else { @Suppress("DEPRECATION") intent?.getParcelableExtra("data") }
+                    
                     if (data != null) {
                         setupMediaProjection(resultCode, data)
                         startAudioCapture()
                     }
                 }
-                else -> {
+                else -> { // Screen OCR
                     val resultCode = intent?.getIntExtra("resultCode", Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
                     val data = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         intent?.getParcelableExtra("data", Intent::class.java)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        intent?.getParcelableExtra("data")
-                    }
-
+                    } else { @Suppress("DEPRECATION") intent?.getParcelableExtra("data") }
+                    
                     if (data != null) {
                         setupMediaProjection(resultCode, data)
                         startScreenCapture()
@@ -148,13 +135,10 @@ class ScreenTranslatorService : Service() {
         val notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle("Akariz Live Translate Active")
             .setSmallIcon(android.R.drawable.ic_menu_camera).build()
-
+            
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val type = if (translationMode.contains("Mic")) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            }
+            // Foreground Service Type ကို သတ်မှတ်ပေးရပါမယ်
+            val type = if (translationMode.contains("Mic")) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             startForeground(1, notification, type)
         } else {
             startForeground(1, notification)
@@ -172,11 +156,7 @@ class ScreenTranslatorService : Service() {
             gravity = Gravity.CENTER
             val drawable = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(
-                    if (translationMode.contains("Video")) Color.parseColor("#388E3C")
-                    else if (translationMode.contains("Mic")) Color.parseColor("#D32F2F")
-                    else Color.parseColor("#2962FF")
-                )
+                setColor(if (translationMode.contains("Video")) Color.parseColor("#388E3C") else if (translationMode.contains("Mic")) Color.parseColor("#D32F2F") else Color.parseColor("#2962FF"))
                 setStroke(4, Color.WHITE)
             }
             background = drawable
@@ -184,27 +164,14 @@ class ScreenTranslatorService : Service() {
             height = sizeInPx
         }
 
-        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
-
         bubbleParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 100
-            y = 200
-        }
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = 100; y = 200 }
 
         translationBoxView = TextView(this).apply {
-            setBackgroundColor(Color.parseColor("#CC000000"))
+            setBackgroundColor(Color.parseColor("#CC000000")) 
             setTextColor(Color.WHITE)
             textSize = 16f
             setPadding(30, 20, 30, 20)
@@ -213,16 +180,10 @@ class ScreenTranslatorService : Service() {
         }
 
         boxParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 100
-            y = 350
-        }
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = 100; y = 350 }
 
         cropBoxView = View(this).apply {
             val drawable = GradientDrawable().apply {
@@ -235,29 +196,25 @@ class ScreenTranslatorService : Service() {
             width = 400
             height = 200
         }
-
+        
         cropParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.CENTER }
 
         menuView = createMenu()
         menuParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.CENTER }
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.CENTER; }
 
         windowManager.addView(bubbleView, bubbleParams)
         windowManager.addView(translationBoxView, boxParams)
         windowManager.addView(menuView, menuParams)
         windowManager.addView(cropBoxView, cropParams)
-
+        
         menuView.visibility = View.GONE
         setupTouchListeners()
     }
@@ -267,29 +224,17 @@ class ScreenTranslatorService : Service() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#EE222222"))
             setPadding(40, 40, 40, 40)
+            
+            addView(TextView(this@ScreenTranslatorService).apply { text = "Settings"; setTextColor(Color.WHITE); textSize = 18f; setPadding(0, 0, 0, 20) })
 
-            addView(TextView(this@ScreenTranslatorService).apply {
-                text = "Settings"
-                setTextColor(Color.WHITE)
-                textSize = 18f
-                setPadding(0, 0, 0, 20)
-            })
-
-            addView(TextView(this@ScreenTranslatorService).apply {
-                text = "Source:"
-                setTextColor(Color.LTGRAY)
-            })
+            addView(TextView(this@ScreenTranslatorService).apply { text = "Source:"; setTextColor(Color.LTGRAY) })
             val spSource = Spinner(this@ScreenTranslatorService).apply {
                 adapter = ArrayAdapter(this@ScreenTranslatorService, android.R.layout.simple_spinner_dropdown_item, sourceLanguages)
                 setSelection(sourceLanguages.indexOf(sourceLang).coerceAtLeast(0))
             }
             addView(spSource)
 
-            addView(TextView(this@ScreenTranslatorService).apply {
-                text = "Target:"
-                setTextColor(Color.LTGRAY)
-                setPadding(0, 20, 0, 0)
-            })
+            addView(TextView(this@ScreenTranslatorService).apply { text = "Target:"; setTextColor(Color.LTGRAY); setPadding(0, 20, 0, 0) })
             val spTarget = Spinner(this@ScreenTranslatorService).apply {
                 adapter = ArrayAdapter(this@ScreenTranslatorService, android.R.layout.simple_spinner_dropdown_item, targetLanguages)
                 setSelection(targetLanguages.indexOf(targetLang).coerceAtLeast(0))
@@ -302,9 +247,7 @@ class ScreenTranslatorService : Service() {
                     sourceLang = spSource.selectedItem.toString()
                     targetLang = spTarget.selectedItem.toString()
                     getSharedPreferences("AkarizPrefs", Context.MODE_PRIVATE).edit()
-                        .putString("sourceLang", sourceLang)
-                        .putString("targetLang", targetLang)
-                        .apply()
+                        .putString("sourceLang", sourceLang).putString("targetLang", targetLang).apply()
                     translationBoxView.text = "Lang Changed: $targetLang"
                 }
             })
@@ -329,90 +272,67 @@ class ScreenTranslatorService : Service() {
 
             addView(Button(this@ScreenTranslatorService).apply {
                 text = "Close Menu"
-                setOnClickListener {
-                    menuView.visibility = View.GONE
-                    isMenuVisible = false
-                }
+                setOnClickListener { menuView.visibility = View.GONE; isMenuVisible = false }
             })
         }
     }
 
     private fun setupTouchListeners() {
-        var bubbleStartX = 0
-        var bubbleStartY = 0
-        var bubbleTouchX = 0f
-        var bubbleTouchY = 0f
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
         var isDragging = false
 
         bubbleView.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    bubbleStartX = bubbleParams.x
-                    bubbleStartY = bubbleParams.y
-                    bubbleTouchX = event.rawX
-                    bubbleTouchY = event.rawY
-                    isDragging = false
-                    false
+                    initialX = bubbleParams.x; initialY = bubbleParams.y
+                    initialTouchX = event.rawX; initialTouchY = event.rawY
+                    isDragging = false; true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - bubbleTouchX
-                    val dy = event.rawY - bubbleTouchY
-                    if (abs(dx) > 10 || abs(dy) > 10) {
+                    val dx = event.rawX - initialTouchX
+                    val dy = event.rawY - initialTouchY
+                    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
                         isDragging = true
-                        bubbleParams.x = bubbleStartX + dx.toInt()
-                        bubbleParams.y = bubbleStartY + dy.toInt()
+                        bubbleParams.x = initialX + dx.toInt(); bubbleParams.y = initialY + dy.toInt()
                         windowManager.updateViewLayout(bubbleView, bubbleParams)
-                        true
-                    } else {
-                        false
                     }
+                    true
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!isDragging) {
                         if (translationMode.contains("Mic")) startVoiceRecognition()
                         else toggleBox()
-                        true
-                    } else {
-                        false
                     }
+                    true
                 }
                 else -> false
             }
         }
-
+        
         bubbleView.setOnLongClickListener {
             menuView.visibility = if (isMenuVisible) View.GONE else View.VISIBLE
-            isMenuVisible = !isMenuVisible
-            true
+            isMenuVisible = !isMenuVisible; true
         }
 
-        var cropStartX = 0
-        var cropStartY = 0
-        var cropTouchX = 0f
-        var cropTouchY = 0f
+        var cropInitialX = 0; var cropInitialY = 0
+        var cropInitialTouchX = 0f; var cropInitialTouchY = 0f
         cropBoxView.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    cropStartX = cropParams.x
-                    cropStartY = cropParams.y
-                    cropTouchX = event.rawX
-                    cropTouchY = event.rawY
-                    true
+                    cropInitialX = cropParams.x; cropInitialY = cropParams.y
+                    cropInitialTouchX = event.rawX; cropInitialTouchY = event.rawY; true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    cropParams.x = cropStartX + (event.rawX - cropTouchX).toInt()
-                    cropParams.y = cropStartY + (event.rawY - cropTouchY).toInt()
-                    windowManager.updateViewLayout(cropBoxView, cropParams)
-                    true
+                    cropParams.x = cropInitialX + (event.rawX - cropInitialTouchX).toInt()
+                    cropParams.y = cropInitialY + (event.rawY - cropInitialTouchY).toInt()
+                    windowManager.updateViewLayout(cropBoxView, cropParams); true
                 }
                 else -> false
             }
         }
-
-        var boxStartX = 0
-        var boxStartY = 0
-        var boxTouchX = 0f
-        var boxTouchY = 0f
 
         val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -426,16 +346,13 @@ class ScreenTranslatorService : Service() {
             scaleDetector.onTouchEvent(event)
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    boxStartX = boxParams.x
-                    boxStartY = boxParams.y
-                    boxTouchX = event.rawX
-                    boxTouchY = event.rawY
-                    true
+                    initialX = boxParams.x; initialY = boxParams.y
+                    initialTouchX = event.rawX; initialTouchY = event.rawY; true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (!scaleDetector.isInProgress) {
-                        boxParams.x = boxStartX + (event.rawX - boxTouchX).toInt()
-                        boxParams.y = boxStartY + (event.rawY - boxTouchY).toInt()
+                        boxParams.x = initialX + (event.rawX - initialTouchX).toInt()
+                        boxParams.y = initialY + (event.rawY - initialTouchY).toInt()
                         windowManager.updateViewLayout(translationBoxView, boxParams)
                     }
                     true
@@ -452,25 +369,16 @@ class ScreenTranslatorService : Service() {
 
     private fun setupMediaProjection(resultCode: Int, data: Intent) {
         val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        mediaProjection = projectionManager.getMediaProjection(resultCode, data)
+        mediaProjection = projectionManager.getMediaProjection(resultCode, data)!!
     }
 
     // --- SCREEN OCR ---
     private fun startScreenCapture() {
         val metrics = resources.displayMetrics
         imageReader = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, PixelFormat.RGBA_8888, 2)
-        virtualDisplay = mediaProjection.createVirtualDisplay(
-            "Akariz",
-            metrics.widthPixels,
-            metrics.heightPixels,
-            metrics.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            imageReader.surface,
-            null,
-            null
-        )
+        virtualDisplay = mediaProjection.createVirtualDisplay("Akariz", metrics.widthPixels, metrics.heightPixels, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader.surface, null, null)
 
-        serviceScope.launch {
+        CoroutineScope(Dispatchers.IO).launch {
             while (isActive) {
                 delay(2500)
                 val image = imageReader.acquireLatestImage() ?: continue
@@ -479,11 +387,7 @@ class ScreenTranslatorService : Service() {
                 val pixelStride = planes[0].pixelStride
                 val rowStride = planes[0].rowStride
                 val rowPadding = rowStride - pixelStride * metrics.widthPixels
-                val bitmap = Bitmap.createBitmap(
-                    metrics.widthPixels + rowPadding / pixelStride,
-                    metrics.heightPixels,
-                    Bitmap.Config.ARGB_8888
-                )
+                val bitmap = Bitmap.createBitmap(metrics.widthPixels + rowPadding / pixelStride, metrics.heightPixels, Bitmap.Config.ARGB_8888)
                 bitmap.copyPixelsFromBuffer(buffer)
                 image.close()
                 processScreenImage(bitmap)
@@ -494,15 +398,11 @@ class ScreenTranslatorService : Service() {
     private fun processScreenImage(fullBitmap: Bitmap) {
         val bitmapToProcess = if (cropRect != null) {
             try {
-                val safeWidth = min(cropRect!!.width(), fullBitmap.width - cropRect!!.left)
-                val safeHeight = min(cropRect!!.height(), fullBitmap.height - cropRect!!.top)
+                val safeWidth = Math.min(cropRect!!.width(), fullBitmap.width - cropRect!!.left)
+                val safeHeight = Math.min(cropRect!!.height(), fullBitmap.height - cropRect!!.top)
                 Bitmap.createBitmap(fullBitmap, cropRect!!.left, cropRect!!.top, safeWidth, safeHeight)
-            } catch (e: Exception) {
-                fullBitmap
-            }
-        } else {
-            fullBitmap
-        }
+            } catch (e: Exception) { fullBitmap }
+        } else { fullBitmap }
 
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(bitmapToProcess, 0))
             .addOnSuccessListener { visionText ->
@@ -517,18 +417,12 @@ class ScreenTranslatorService : Service() {
     private fun setupSpeechRecognizer() {
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {
-                    translationBoxView.text = "Listening..."
-                }
+                override fun onReadyForSpeech(params: Bundle?) { translationBoxView.text = "Listening..." }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {
-                    translationBoxView.text = "Processing..."
-                }
-                override fun onError(error: Int) {
-                    translationBoxView.text = "Voice Error: $error"
-                }
+                override fun onEndOfSpeech() { translationBoxView.text = "Processing..." }
+                override fun onError(error: Int) { translationBoxView.text = "Voice Error: $error" }
                 override fun onResults(results: Bundle?) {
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     if (!matches.isNullOrEmpty()) translateText(matches[0])
@@ -572,7 +466,7 @@ class ScreenTranslatorService : Service() {
 
         audioRecord = AudioRecord.Builder()
             .setAudioFormat(format)
-            .setBufferSizeInBytes(16000 * 2 * 5)
+            .setBufferSizeInBytes(16000 * 2 * 5) 
             .setAudioPlaybackCaptureConfig(config)
             .build()
 
@@ -582,9 +476,9 @@ class ScreenTranslatorService : Service() {
         translationBoxView.visibility = View.VISIBLE
         isBoxVisible = true
 
-        serviceScope.launch {
-            val buffer = ByteArray(16000 * 2 * 5)
-            while (isRecordingAudio && isActive) {
+        CoroutineScope(Dispatchers.IO).launch {
+            val buffer = ByteArray(16000 * 2 * 5) // 5 seconds
+            while (isRecordingAudio) {
                 val read = audioRecord?.read(buffer, 0, buffer.size) ?: 0
                 if (read > 0) {
                     val wavFile = createWavFile(buffer, read, 16000)
@@ -597,13 +491,13 @@ class ScreenTranslatorService : Service() {
     }
 
     private fun createWavFile(pcmData: ByteArray, length: Int, sampleRate: Int): File? {
-        return try {
+        try {
             val file = File(cacheDir, "audio_capture.wav")
             val os = FileOutputStream(file)
             val header = ByteArray(44)
             val byteRate = sampleRate * 2
             val dataSize = length
-
+            
             header[0] = 'R'.code.toByte(); header[1] = 'I'.code.toByte(); header[2] = 'F'.code.toByte(); header[3] = 'F'.code.toByte()
             val fileSize = dataSize + 36
             header[4] = (fileSize and 0xff).toByte(); header[5] = ((fileSize shr 8) and 0xff).toByte(); header[6] = ((fileSize shr 16) and 0xff).toByte(); header[7] = ((fileSize shr 24) and 0xff).toByte()
@@ -615,17 +509,16 @@ class ScreenTranslatorService : Service() {
             header[32] = 2; header[34] = 16
             header[36] = 'd'.code.toByte(); header[37] = 'a'.code.toByte(); header[38] = 't'.code.toByte(); header[39] = 'a'.code.toByte()
             header[40] = (dataSize and 0xff).toByte(); header[41] = ((dataSize shr 8) and 0xff).toByte(); header[42] = ((dataSize shr 16) and 0xff).toByte(); header[43] = ((dataSize shr 24) and 0xff).toByte()
-
+            
             os.write(header)
             os.write(pcmData, 0, length)
             os.close()
-            file
-        } catch (e: Exception) {
-            null
-        }
+            return file
+        } catch (e: Exception) { return null }
     }
 
     private fun sendAudioToWhisper(wavFile: File) {
+        val client = OkHttpClient()
         val requestBody = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("file", wavFile.name, wavFile.asRequestBody("audio/wav".toMediaType()))
@@ -639,8 +532,8 @@ class ScreenTranslatorService : Service() {
             .post(requestBody)
             .build()
 
-        httpClient.newCall(request).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {}
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) { }
             override fun onResponse(call: Call, response: Response) {
                 response.body?.string()?.let { resBody ->
                     try {
@@ -650,7 +543,7 @@ class ScreenTranslatorService : Service() {
                             updateOverlay("Heard: $text\n\nTranslating...")
                             translateText(text)
                         }
-                    } catch (e: Exception) {}
+                    } catch (e: Exception) { }
                 }
             }
         })
@@ -658,36 +551,40 @@ class ScreenTranslatorService : Service() {
 
     // --- TRANSLATION API ---
     private fun translateText(text: String) {
-        val safeText = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")
+        val client = OkHttpClient()
+        val safeText = text.replace("\"", "\\\"").replace("\n", " ")
+        
         val prompt = if (sourceLang == "Auto Detect") {
             "Translate this text to $targetLang. ONLY return the translated text."
         } else {
             "Translate this text from $sourceLang to $targetLang. ONLY return the translated text."
         }
 
-        val url: String
-        val jsonPayload: String
+        var url = ""
+        var jsonPayload = ""
         val requestBuilder: Request.Builder
 
         if (provider == "Groq API") {
             url = "https://api.groq.com/openai/v1/chat/completions"
-            jsonPayload = JSONObject().apply {
-                put("model", modelName)
-                put("messages", JSONArray().apply {
-                    put(JSONObject().put("role", "system").put("content", prompt))
-                    put(JSONObject().put("role", "user").put("content", safeText))
-                })
-            }.toString()
+            jsonPayload = """
+                {
+                  "model": "$modelName",
+                  "messages": [
+                    {"role": "system", "content": "$prompt"},
+                    {"role": "user", "content": "$safeText"}
+                  ]
+                }
+            """.trimIndent()
             requestBuilder = Request.Builder().url(url).addHeader("Authorization", "Bearer $apiKey")
         } else {
             url = "https://generativelanguage.googleapis.com/v1beta/models/$modelName:generateContent?key=$apiKey"
-            jsonPayload = JSONObject().apply {
-                put("contents", JSONArray().apply {
-                    put(JSONObject().put("parts", JSONArray().apply {
-                        put(JSONObject().put("text", "$prompt\n\n$safeText"))
-                    }))
-                })
-            }.toString()
+            jsonPayload = """
+                {
+                  "contents": [{
+                    "parts":[{"text": "$prompt \n\n $safeText"}]
+                  }]
+                }
+            """.trimIndent()
             requestBuilder = Request.Builder().url(url)
         }
 
@@ -696,41 +593,30 @@ class ScreenTranslatorService : Service() {
             .post(jsonPayload.toRequestBody("application/json".toMediaType()))
             .build()
 
-        httpClient.newCall(request).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                updateOverlay("Network Error")
-            }
-
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) { updateOverlay("Network Error") }
             override fun onResponse(call: Call, response: Response) {
                 response.body?.string()?.let { resBody ->
                     try {
                         val json = JSONObject(resBody)
-                        val translated = if (provider == "Groq API") {
-                            json.getJSONArray("choices")
-                                .getJSONObject(0)
-                                .getJSONObject("message")
-                                .getString("content")
+                        var translated = ""
+                        if (provider == "Groq API") {
+                            translated = json.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
                         } else {
-                            json.getJSONArray("candidates")
-                                .getJSONObject(0)
-                                .getJSONObject("content")
-                                .getJSONArray("parts")
-                                .getJSONObject(0)
-                                .getString("text")
+                            translated = json.getJSONArray("candidates").getJSONObject(0)
+                                .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("content")
                         }
-                        updateOverlay(translated.trim())
-                    } catch (e: Exception) {
-                        updateOverlay("API Response Error")
-                    }
+                        updateOverlay(translated)
+                    } catch (e: Exception) { updateOverlay("API Response Error") }
                 }
             }
         })
     }
 
     private fun updateOverlay(text: String) {
-        CoroutineScope(Dispatchers.Main).launch {
+        CoroutineScope(Dispatchers.Main).launch { 
             if (isBoxVisible || !translationMode.contains("Screen")) {
-                translationBoxView.text = text
+                translationBoxView.text = text 
                 translationBoxView.visibility = View.VISIBLE
                 isBoxVisible = true
             }
@@ -740,14 +626,7 @@ class ScreenTranslatorService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         isRecordingAudio = false
-        serviceJob.cancel()
-        audioRecord?.let {
-            try {
-                it.stop()
-                it.release()
-            } catch (_: Exception) {}
-        }
-        audioRecord = null
+        if (::audioRecord.isInitialized) { audioRecord?.stop(); audioRecord?.release() }
         if (::virtualDisplay.isInitialized) virtualDisplay.release()
         if (::imageReader.isInitialized) imageReader.close()
         if (::mediaProjection.isInitialized) mediaProjection.stop()
