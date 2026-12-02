@@ -35,6 +35,7 @@ import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -672,7 +673,7 @@ class ScreenTranslatorService : Service() {
             url = "https://api.groq.com/openai/v1/chat/completions"
             jsonPayload = JSONObject().apply {
                 put("model", modelName)
-                put("messages", org.json.JSONArray().apply {
+                put("messages", JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content", prompt))
                     put(JSONObject().put("role", "user").put("content", safeText))
                 })
@@ -681,8 +682,8 @@ class ScreenTranslatorService : Service() {
         } else {
             url = "https://generativelanguage.googleapis.com/v1beta/models/$modelName:generateContent?key=$apiKey"
             jsonPayload = JSONObject().apply {
-                put("contents", org.json.JSONArray().apply {
-                    put(JSONObject().put("parts", org.json.JSONArray().apply {
+                put("contents", JSONArray().apply {
+                    put(JSONObject().put("parts", JSONArray().apply {
                         put(JSONObject().put("text", "$prompt\n\n$safeText"))
                     }))
                 })
